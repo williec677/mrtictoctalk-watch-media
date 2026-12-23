@@ -10,6 +10,7 @@ Dedicated static image repository for exact-match official watch catalogue photo
 ## Brand Attribution & Rights
 All watch photographs, trademarks, and product designs remain the property of their respective watchmakers:
 - **Rolex** — Images © Rolex SA ([rolex.com](https://www.rolex.com/legal-notice)).
+- **Tudor** — Images © Montres TUDOR SA ([tudorwatch.com](https://www.tudorwatch.com/en/legal-notice)).
 
 ## Takedown & Rights Requests
 Rights holders or brand representatives may request immediate removal of any image or brand by emailing **mrtictoctalk@gmail.com** or via [mrtictoctalk.com/photo-credits/](https://mrtictoctalk.com/photo-credits/). Approved takedowns are enforced immediately via the root manifest takedown list.
