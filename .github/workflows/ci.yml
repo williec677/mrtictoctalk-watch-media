@@ -1,0 +1,134 @@
+name: CI
+
+"on":
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Validate JSON, images, symlinks, and unexpected files
+        run: |
+          python3 - <<'PY'
+          import json, os, re, sys
+
+          root = os.path.realpath(".")
+          errors = []
+          image_ext = {".webp", ".png", ".jpg", ".jpeg", ".gif", ".avif", ".svg"}
+          script_ext = {".html", ".htm", ".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx", ".php", ".sh", ".bash", ".py", ".rb", ".pl"}
+          allowed_exact = {".nojekyll", "README.md"}
+          allowed_workflow = re.compile(r"^\.github/workflows/[A-Za-z0-9._-]+\.ya?ml$")
+          allowed_json = re.compile(r"^[A-Za-z0-9._/-]+\.json$")
+          allowed_webp = re.compile(r"^[a-z0-9-]+/[a-z0-9._-]+\.webp$")
+          email_re = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+          allowed_emails = {"mrtictoctalk@gmail.com"}
+          secret_res = [
+              re.compile(r"-----BEGIN (?:RSA |OPENSSH |EC |DSA )?PRIVATE KEY-----"),
+              re.compile(r"\bgh[pousr]_[A-Za-z0-9]{20,}\b"),
+              re.compile(r"\bgithub_pat_[A-Za-z0-9_]{20,}\b"),
+              re.compile(r"\bAKIA[0-9A-Z]{16}\b"),
+              re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{10,}\b"),
+              re.compile(r"\bsk-[A-Za-z0-9]{20,}\b"),
+              re.compile(r"\bAIza[0-9A-Za-z_-]{20,}\b"),
+          ]
+          ssn_re = re.compile(r"\b\d{3}-\d{2}-\d{4}\b")
+
+          json_count = 0
+          image_count = 0
+          text_count = 0
+
+          for dirpath, dirnames, filenames in os.walk(".", followlinks=False):
+              if ".git" in dirnames:
+                  dirnames.remove(".git")
+              for name in list(dirnames) + filenames:
+                  path = os.path.join(dirpath, name)
+                  rel = os.path.relpath(path, ".")
+                  if os.path.islink(path):
+                      target = os.path.realpath(path)
+                      if target != root and not target.startswith(root + os.sep):
+                          errors.append(f"symlink escapes the repository: {rel}")
+                      elif not os.path.exists(path):
+                          errors.append(f"broken symlink: {rel}")
+
+          for dirpath, dirnames, filenames in os.walk(".", followlinks=False):
+              if ".git" in dirnames:
+                  dirnames.remove(".git")
+              for name in filenames:
+                  path = os.path.join(dirpath, name)
+                  rel = os.path.relpath(path, ".").replace(os.sep, "/")
+                  if os.path.islink(path):
+                      continue
+                  ext = os.path.splitext(name)[1].lower()
+                  size = os.path.getsize(path)
+
+                  if ext in image_ext:
+                      image_count += 1
+                      if size == 0:
+                          errors.append(f"zero-byte image: {rel}")
+                          continue
+                      if ext == ".webp":
+                          with open(path, "rb") as fh:
+                              header = fh.read(12)
+                          if not (header[:4] == b"RIFF" and header[8:12] == b"WEBP"):
+                              errors.append(f"not a valid WebP file: {rel}")
+
+                  if ext in script_ext:
+                      errors.append(f"unexpected HTML or script file: {rel}")
+
+                  allowed = (
+                      rel in allowed_exact
+                      or allowed_workflow.fullmatch(rel)
+                      or allowed_json.fullmatch(rel)
+                      or allowed_webp.fullmatch(rel)
+                  )
+                  if not allowed:
+                      errors.append(f"unexpected file: {rel}")
+
+                  if ext == ".json":
+                      json_count += 1
+                      try:
+                          with open(path, "r", encoding="utf-8") as fh:
+                              json.load(fh)
+                      except Exception as exc:
+                          errors.append(f"invalid JSON: {rel}: {exc}")
+
+                  if ext in {".md", ".json", ".yml", ".yaml", ".txt", ".csv"} or rel == ".nojekyll":
+                      text_count += 1
+                      try:
+                          with open(path, "r", encoding="utf-8") as fh:
+                              text = fh.read()
+                      except UnicodeDecodeError:
+                          errors.append(f"text file is not valid UTF-8: {rel}")
+                          continue
+                      for found in email_re.findall(text):
+                          if found.lower() not in allowed_emails:
+                              errors.append(f"unexpected email address in {rel}")
+                      if ssn_re.search(text):
+                          errors.append(f"possible private identifier in {rel}")
+                      for pattern in secret_res:
+                          if pattern.search(text):
+                              errors.append(f"possible hardcoded secret in {rel}")
+
+          if image_count == 0:
+              errors.append("no image files found")
+
+          if errors:
+              print(f"CI failed with {len(errors)} problem(s):")
+              for item in errors[:50]:
+                  print(f" - {item}")
+              if len(errors) > 50:
+                  print(f" - ... {len(errors) - 50} more")
+              sys.exit(1)
+
+          print(f"CI passed. images={image_count} json={json_count} text={text_count}")
+          PY
